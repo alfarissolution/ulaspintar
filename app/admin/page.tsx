@@ -15,6 +15,22 @@ import {
   Upload,
 } from 'lucide-react';
 
+const BUSINESS_CATEGORIES = [
+  { value: 'service', label: 'Jasa / Service' },
+  { value: 'fnb', label: 'Kuliner / F&B (Cafe, Resto, Warung)' },
+  { value: 'retail', label: 'Toko / Retail' },
+  { value: 'health', label: 'Kesehatan / Klinik / Apotek' },
+  { value: 'beauty', label: 'Kecantikan / Barbershop / Salon' },
+  { value: 'automotive', label: 'Otomotif / Bengkel' },
+  { value: 'hospitality', label: 'Penginapan / Hotel / Wisata' },
+  { value: 'education', label: 'Pendidikan / Kursus' },
+  { value: 'other', label: 'Lainnya' },
+] as const;
+
+const getCategoryLabel = (value?: string) => {
+  return BUSINESS_CATEGORIES.find((cat) => cat.value === value)?.label || 'Jasa / Service';
+};
+
 export default function AdminPage() {
   const [clients, setClients] = useState<ClientData[]>([]);
   const [loadingList, setLoadingList] = useState(true);
@@ -313,6 +329,25 @@ export default function AdminPage() {
             </div>
           </div>
 
+          {/* Kategori Bisnis */}
+          <div>
+            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
+              Kategori Bisnis
+            </label>
+            <select
+              required
+              value={formData.business_category}
+              onChange={(e) => setFormData({ ...formData, business_category: e.target.value })}
+              className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 bg-white text-slate-900 focus:outline-none focus:border-sky-500 font-medium"
+            >
+              {BUSINESS_CATEGORIES.map((cat) => (
+                <option key={cat.value} value={cat.value}>
+                  {cat.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
           {/* Upload Logo Toko */}
           <div>
             <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
@@ -469,7 +504,12 @@ export default function AdminPage() {
                         </div>
                       )}
                       <div>
-                        <h4 className="text-sm font-bold text-slate-900">{c.business_name}</h4>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h4 className="text-sm font-bold text-slate-900">{c.business_name}</h4>
+                          <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
+                            {getCategoryLabel(c.business_category)}
+                          </span>
+                        </div>
                         <p className="text-xs font-mono text-sky-600 mt-0.5">/{c.slug}</p>
                       </div>
                     </div>
