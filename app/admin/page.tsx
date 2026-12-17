@@ -13,6 +13,10 @@ import {
   Store,
   Sparkles,
   Upload,
+  Pencil,
+  Trash2,
+  X,
+  Save,
 } from 'lucide-react';
 
 const BUSINESS_CATEGORIES = [
@@ -31,26 +35,31 @@ const getCategoryLabel = (value?: string) => {
   return BUSINESS_CATEGORIES.find((cat) => cat.value === value)?.label || 'Jasa / Service';
 };
 
+const INITIAL_FORM_DATA = {
+  business_name: '',
+  slug: '',
+  logo_url: '',
+  business_category: 'service',
+  google_review_url: '',
+  whatsapp_number: '',
+  page_title: 'Bantu Nilai Kualitas Layanan Kami',
+  reward_text: '',
+  snippet_1: '',
+  snippet_2: '',
+  snippet_3: '',
+};
+
 export default function AdminPage() {
   const [clients, setClients] = useState<ClientData[]>([]);
   const [loadingList, setLoadingList] = useState(true);
 
-  const [formData, setFormData] = useState({
-    business_name: '',
-    slug: '',
-    logo_url: '',
-    business_category: 'service',
-    google_review_url: '',
-    whatsapp_number: '',
-    page_title: 'Bantu Nilai Kualitas Layanan Kami',
-    reward_text: '',
-    snippet_1: '',
-    snippet_2: '',
-    snippet_3: '',
-  });
+  const [formData, setFormData] = useState(INITIAL_FORM_DATA);
+  const [editingId, setEditingId] = useState<string | number | null>(null);
+  const [deletingId, setDeletingId] = useState<string | number | null>(null);
 
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [successMessage, setSuccessMessage] = useState('');
   const [successData, setSuccessData] = useState<{ slug: string; fullUrl: string } | null>(null);
   const [qrImageUrl, setQrImageUrl] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
@@ -83,8 +92,74 @@ export default function AdminPage() {
     setFormData((prev) => ({
       ...prev,
       business_name: name,
-      slug: generatedSlug,
+      // Saat mode edit, jangan timpa slug otomatis agar QR code lama tetap aman
+      slug: editingId ? prev.slug : generatedSlug,
     }));
+  };
+
+  const handleEditClick = (client: ClientData) => {
+    const snippets = Array.isArray(client.review_snippets) ? client.review_snippets : [];
+    setEditingId(client.id);
+    setErrorMessage('');
+    setSuccessMessage('');
+    setSuccessData(null);
+
+    setFormData({
+      business_name: client.business_name || '',
+      slug: client.slug || '',
+      logo_url: client.logo_url || '',
+      business_category: client.business_category || 'service',
+      google_review_url: client.google_review_url || '',
+      whatsapp_number: client.whatsapp_number || '',
+      page_title: client.page_title || 'Bantu Nilai Kualitas Layanan Kami',
+      reward_text: client.reward_text || '',
+      snippet_1: snippets[0] || '',
+      snippet_2: snippets[1] || '',
+      snippet_3: snippets[2] || '',
+    });
+
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleCancelEdit = () => {
+    setEditingId(null);
+    setFormData(INITIAL_FORM_DATA);
+    setErrorMessage('');
+  };
+
+  const handleDeleteClient = async (client: ClientData) => {
+    const confirmed = window.confirm(
+      `Yakin ingin menghapus klien "${client.business_name}" (/${client.slug})?\n\nTindakan ini tidak dapat dibatalkan dan link QR mereka tidak akan berfungsi lagi.`
+    );
+    if (!confirmed) return;
+
+    setDeletingId(client.id);
+    setErrorMessage('');
+    setSuccessMessage('');
+
+    try {
+      const { error } = await supabase
+        .from('clients')
+        .delete()
+        .eq('id', client.id);
+
+      if (error) throw error;
+
+      // Jika klien yang sedang diedit ikut dihapus, reset form
+      if (editingId === client.id) {
+        setEditingId(null);
+        setFormData(INITIAL_FORM_DATA);
+      }
+
+      setSuccessMessage(`Klien "${client.business_name}" berhasil dihapus.`);
+      setSuccessData(null);
+      fetchClients();
+    } catch (err: any) {
+      console.error(err);
+      setErrorMessage(err.message || 'Gagal menghapus klien.');
+    } finally {
+      setDeletingId(null);
+    }
   };
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -142,6 +217,7 @@ export default function AdminPage() {
     e.preventDefault();
     setSaving(true);
     setErrorMessage('');
+    setSuccessMessage('');
     setSuccessData(null);
 
     const snippets = [formData.snippet_1, formData.snippet_2, formData.snippet_3].filter(
@@ -153,51 +229,53 @@ export default function AdminPage() {
       cleanWa = '62' + cleanWa.slice(1);
     }
 
+    const payload = {
+      business_name: formData.business_name,
+      slug: formData.slug,
+      logo_url: formData.logo_url || null,
+      business_category: formData.business_category,
+      google_review_url: formData.google_review_url,
+      whatsapp_number: cleanWa,
+      page_title: formData.page_title,
+      reward_text: formData.reward_text,
+      review_snippets: snippets,
+    };
+
     try {
-      const { error } = await supabase.from('clients').insert([
-        {
-          business_name: formData.business_name,
-          slug: formData.slug,
-          logo_url: formData.logo_url || null,
-          business_category: formData.business_category,
-          google_review_url: formData.google_review_url,
-          whatsapp_number: cleanWa,
-          page_title: formData.page_title,
-          reward_text: formData.reward_text,
-          review_snippets: snippets,
-        },
-      ]);
+      if (editingId) {
+        // MODE UPDATE
+        const { error } = await supabase
+          .from('clients')
+          .update(payload)
+          .eq('id', editingId);
 
-      if (error) throw error;
+        if (error) throw error;
 
-      const fullUrl = `${window.location.origin}/${formData.slug}`;
-      const qrDataUrl = await QRCode.toDataURL(fullUrl, {
-        width: 400,
-        margin: 2,
-        color: { dark: '#0f172a', light: '#ffffff' },
-      });
+        setSuccessMessage(`Data klien "${formData.business_name}" berhasil diperbarui.`);
+        setEditingId(null);
+        setFormData(INITIAL_FORM_DATA);
+        fetchClients();
+      } else {
+        // MODE INSERT
+        const { error } = await supabase.from('clients').insert([payload]);
 
-      setSuccessData({ slug: formData.slug, fullUrl });
-      setQrImageUrl(qrDataUrl);
+        if (error) throw error;
 
-      setFormData({
-        business_name: '',
-        slug: '',
-        logo_url: '',
-        business_category: 'service',
-        google_review_url: '',
-        whatsapp_number: '',
-        page_title: 'Bantu Nilai Kualitas Layanan Kami',
-        reward_text: '',
-        snippet_1: '',
-        snippet_2: '',
-        snippet_3: '',
-      });
+        const fullUrl = `${window.location.origin}/${formData.slug}`;
+        const qrDataUrl = await QRCode.toDataURL(fullUrl, {
+          width: 400,
+          margin: 2,
+          color: { dark: '#0f172a', light: '#ffffff' },
+        });
 
-      fetchClients();
+        setSuccessData({ slug: formData.slug, fullUrl });
+        setQrImageUrl(qrDataUrl);
+        setFormData(INITIAL_FORM_DATA);
+        fetchClients();
+      }
     } catch (err: any) {
       console.error(err);
-      setErrorMessage(err.message || 'Gagal menyimpan klien.');
+      setErrorMessage(err.message || (editingId ? 'Gagal memperbarui klien.' : 'Gagal menyimpan klien.'));
     } finally {
       setSaving(false);
     }
@@ -215,7 +293,7 @@ export default function AdminPage() {
             </span>
             <h1 className="text-2xl font-black text-slate-900 tracking-tight">Pendaftaran & Data Master Klien</h1>
             <p className="text-xs text-slate-500 mt-1">
-              Tambahkan bisnis jejaring Anda, atur ulasan pintar, dan unduh QR code siap cetak.
+              Tambahkan bisnis jejaring Anda, edit data klien, dan unduh QR code siap cetak.
             </p>
           </div>
           <div className="flex items-center gap-3">
@@ -230,13 +308,31 @@ export default function AdminPage() {
           <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl flex items-start gap-3 text-rose-700 text-sm">
             <AlertCircle className="w-5 h-5 flex-shrink-0 mt-0.5" />
             <div>
-              <p className="font-bold">Gagal Menyimpan</p>
+              <p className="font-bold">Terjadi Kesalahan</p>
               <p className="text-xs mt-0.5">{errorMessage}</p>
             </div>
           </div>
         )}
 
-        {/* Notifikasi Sukses + Preview QR Code Baru */}
+        {/* Notifikasi Sukses Update / Hapus */}
+        {successMessage && (
+          <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center justify-between gap-3 text-emerald-800 text-sm">
+            <div className="flex items-center gap-2.5">
+              <CheckCircle2 className="w-5 h-5 text-emerald-600 flex-shrink-0" />
+              <p className="font-bold text-xs sm:text-sm">{successMessage}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSuccessMessage('')}
+              className="text-emerald-600 hover:text-emerald-800 p-1"
+              title="Tutup"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
+        {/* Notifikasi Sukses Tambah Klien + Preview QR Code Baru */}
         {successData && (
           <div className="p-6 bg-emerald-50 border border-emerald-200 rounded-2xl shadow-sm">
             <div className="flex items-center gap-2 text-emerald-800 font-bold text-base mb-2">
@@ -294,11 +390,33 @@ export default function AdminPage() {
           </div>
         )}
 
-        {/* Form Tambah Klien */}
-        <form onSubmit={handleSubmit} className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 sm:p-8 space-y-6">
-          <div className="flex items-center gap-2 pb-3 border-b border-slate-100">
-            <Store className="w-4 h-4 text-sky-600" />
-            <h2 className="text-sm font-bold text-slate-800 uppercase tracking-wider">Informasi Bisnis</h2>
+        {/* Form Tambah / Edit Klien */}
+        <form
+          onSubmit={handleSubmit}
+          className={`bg-white rounded-2xl border shadow-sm p-6 sm:p-8 space-y-6 transition ${
+            editingId ? 'border-amber-300 ring-2 ring-amber-100' : 'border-slate-200'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
+            <div className="flex items-center gap-2">
+              {editingId ? (
+                <Pencil className="w-4 h-4 text-amber-600" />
+              ) : (
+                <Store className="w-4 h-4 text-sky-600" />
+              )}
+              <h2 className="text-sm font-bold text-slate-800 uppercase tracking-wider">
+                {editingId ? 'Edit Data Klien' : 'Informasi Bisnis Baru'}
+              </h2>
+            </div>
+            {editingId && (
+              <button
+                type="button"
+                onClick={handleCancelEdit}
+                className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 px-3 py-1.5 rounded-lg transition"
+              >
+                <X className="w-3.5 h-3.5" /> Batal Edit
+              </button>
+            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
@@ -314,7 +432,9 @@ export default function AdminPage() {
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">Slug URL (Otomatis)</label>
+              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
+                {editingId ? 'Slug URL (Hati-hati mengubah)' : 'Slug URL (Otomatis)'}
+              </label>
               <div className="flex items-center">
                 <span className="text-xs text-slate-500 bg-slate-100 px-3 py-2.5 border border-r-0 border-slate-300 rounded-l-xl font-mono">/</span>
                 <input
@@ -462,22 +582,40 @@ export default function AdminPage() {
             </div>
           </div>
 
-          <button
-            type="submit"
-            disabled={saving || uploadingLogo}
-            className="w-full bg-slate-900 hover:bg-slate-800 text-white font-bold py-3.5 px-4 rounded-xl flex items-center justify-center gap-2 shadow-md transition disabled:opacity-50 text-sm active:scale-[0.99]"
-          >
-            {saving ? (
-              <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white"></div>
-            ) : (
-              <>
-                <PlusCircle className="w-4 h-4" /> Simpan Data Klien & Generate QR
-              </>
+          <div className="flex flex-col sm:flex-row gap-3">
+            <button
+              type="submit"
+              disabled={saving || uploadingLogo}
+              className={`w-full font-bold py-3.5 px-4 rounded-xl flex items-center justify-center gap-2 shadow-md transition disabled:opacity-50 text-sm active:scale-[0.99] text-white ${
+                editingId ? 'bg-amber-600 hover:bg-amber-700' : 'bg-slate-900 hover:bg-slate-800'
+              }`}
+            >
+              {saving ? (
+                <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white"></div>
+              ) : editingId ? (
+                <>
+                  <Save className="w-4 h-4" /> Simpan Perubahan Klien
+                </>
+              ) : (
+                <>
+                  <PlusCircle className="w-4 h-4" /> Simpan Data Klien & Generate QR
+                </>
+              )}
+            </button>
+            {editingId && (
+              <button
+                type="button"
+                onClick={handleCancelEdit}
+                disabled={saving}
+                className="sm:w-40 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold py-3.5 px-4 rounded-xl transition text-sm"
+              >
+                Batal
+              </button>
             )}
-          </button>
+          </div>
         </form>
 
-        {/* Tabel Daftar Klien dengan Tombol Unduh QR */}
+        {/* Tabel Daftar Klien dengan Tombol Unduh QR, Edit & Hapus */}
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 sm:p-8">
           <div className="flex items-center justify-between pb-4 border-b border-slate-100 mb-4">
             <h3 className="text-sm font-bold text-slate-800 uppercase tracking-wider">
@@ -493,8 +631,15 @@ export default function AdminPage() {
             <div className="divide-y divide-slate-100">
               {clients.map((c) => {
                 const clientUrl = `${typeof window !== 'undefined' ? window.location.origin : ''}/${c.slug}`;
+                const isEditingThis = editingId === c.id;
+                const isDeletingThis = deletingId === c.id;
                 return (
-                  <div key={c.id} className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div
+                    key={c.id}
+                    className={`py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                      isEditingThis ? 'bg-amber-50/60 -mx-3 px-3 rounded-xl' : ''
+                    }`}
+                  >
                     <div className="flex items-center gap-3">
                       {c.logo_url ? (
                         <img src={c.logo_url} alt="" className="w-10 h-10 rounded-full object-cover border border-slate-200 flex-shrink-0" />
@@ -538,6 +683,23 @@ export default function AdminPage() {
                       >
                         <ExternalLink className="w-3.5 h-3.5" /> Preview
                       </a>
+                      <button
+                        type="button"
+                        onClick={() => handleEditClick(c)}
+                        className="px-3 py-1.5 bg-amber-50 text-amber-700 hover:bg-amber-100 border border-amber-200 rounded-lg text-xs font-bold flex items-center gap-1.5 transition"
+                        title="Edit Data Klien"
+                      >
+                        <Pencil className="w-3.5 h-3.5" /> Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteClient(c)}
+                        disabled={isDeletingThis}
+                        className="px-3 py-1.5 bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 rounded-lg text-xs font-bold flex items-center gap-1.5 transition disabled:opacity-50"
+                        title="Hapus Klien"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" /> {isDeletingThis ? 'Menghapus...' : 'Hapus'}
+                      </button>
                     </div>
                   </div>
                 );
