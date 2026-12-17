@@ -17,6 +17,10 @@ import {
   Trash2,
   X,
   Save,
+  Lock,
+  LogOut,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 
 const BUSINESS_CATEGORIES = [
@@ -49,7 +53,18 @@ const INITIAL_FORM_DATA = {
   snippet_3: '',
 };
 
+const ADMIN_SESSION_KEY = 'ulaspintar_admin_unlocked';
+const ADMIN_PASSWORD = process.env.NEXT_PUBLIC_ADMIN_PASSWORD || 'alfaris2026';
+
 export default function AdminPage() {
+  // State Auth
+  const [authChecked, setAuthChecked] = useState(false);
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [passwordInput, setPasswordInput] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [authError, setAuthError] = useState('');
+
+  // State Data & Form
   const [clients, setClients] = useState<ClientData[]>([]);
   const [loadingList, setLoadingList] = useState(true);
 
@@ -63,6 +78,14 @@ export default function AdminPage() {
   const [successData, setSuccessData] = useState<{ slug: string; fullUrl: string } | null>(null);
   const [qrImageUrl, setQrImageUrl] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
+
+  useEffect(() => {
+    const saved = sessionStorage.getItem(ADMIN_SESSION_KEY);
+    if (saved === 'true') {
+      setIsAuthenticated(true);
+    }
+    setAuthChecked(true);
+  }, []);
 
   const fetchClients = async () => {
     setLoadingList(true);
@@ -78,8 +101,34 @@ export default function AdminPage() {
   };
 
   useEffect(() => {
-    fetchClients();
-  }, []);
+    if (isAuthenticated) {
+      fetchClients();
+    }
+  }, [isAuthenticated]);
+
+  const handleLogin = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (passwordInput === ADMIN_PASSWORD) {
+      sessionStorage.setItem(ADMIN_SESSION_KEY, 'true');
+      setIsAuthenticated(true);
+      setPasswordInput('');
+      setAuthError('');
+    } else {
+      setAuthError('Password salah. Silakan coba lagi.');
+    }
+  };
+
+  const handleLogout = () => {
+    sessionStorage.removeItem(ADMIN_SESSION_KEY);
+    setIsAuthenticated(false);
+    setPasswordInput('');
+    setAuthError('');
+    setEditingId(null);
+    setFormData(INITIAL_FORM_DATA);
+    setSuccessData(null);
+    setSuccessMessage('');
+    setErrorMessage('');
+  };
 
   const handleNameChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const name = e.target.value;
@@ -92,7 +141,6 @@ export default function AdminPage() {
     setFormData((prev) => ({
       ...prev,
       business_name: name,
-      // Saat mode edit, jangan timpa slug otomatis agar QR code lama tetap aman
       slug: editingId ? prev.slug : generatedSlug,
     }));
   };
@@ -145,7 +193,6 @@ export default function AdminPage() {
 
       if (error) throw error;
 
-      // Jika klien yang sedang diedit ikut dihapus, reset form
       if (editingId === client.id) {
         setEditingId(null);
         setFormData(INITIAL_FORM_DATA);
@@ -243,7 +290,6 @@ export default function AdminPage() {
 
     try {
       if (editingId) {
-        // MODE UPDATE
         const { error } = await supabase
           .from('clients')
           .update(payload)
@@ -256,7 +302,6 @@ export default function AdminPage() {
         setFormData(INITIAL_FORM_DATA);
         fetchClients();
       } else {
-        // MODE INSERT
         const { error } = await supabase.from('clients').insert([payload]);
 
         if (error) throw error;
@@ -281,6 +326,82 @@ export default function AdminPage() {
     }
   };
 
+  // Loading awal cek session
+  if (!authChecked) {
+    return (
+      <div className="min-h-screen bg-slate-100 flex items-center justify-center">
+        <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-slate-900"></div>
+      </div>
+    );
+  }
+
+  // Halaman Login / Kunci Password Admin
+  if (!isAuthenticated) {
+    return (
+      <div className="min-h-screen bg-slate-100 flex items-center justify-center px-4 text-slate-900">
+        <div className="w-full max-w-sm bg-white rounded-2xl border border-slate-200 shadow-sm p-8 space-y-6">
+          <div className="text-center">
+            <div className="w-12 h-12 rounded-2xl bg-sky-50 border border-sky-100 flex items-center justify-center mx-auto mb-3">
+              <Lock className="w-6 h-6 text-sky-600" />
+            </div>
+            <span className="inline-block bg-sky-50 text-sky-600 font-bold text-[10px] px-2.5 py-1 rounded-full uppercase tracking-wider mb-2">
+              UlasPintar Admin
+            </span>
+            <h1 className="text-xl font-black text-slate-900 tracking-tight">Akses Terbatas</h1>
+            <p className="text-xs text-slate-500 mt-1">
+              Masukkan password admin untuk mengelola data klien.
+            </p>
+          </div>
+
+          {authError && (
+            <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl flex items-center gap-2 text-rose-700 text-xs font-medium">
+              <AlertCircle className="w-4 h-4 flex-shrink-0" />
+              <span>{authError}</span>
+            </div>
+          )}
+
+          <form onSubmit={handleLogin} className="space-y-4">
+            <div>
+              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
+                Password Admin
+              </label>
+              <div className="relative">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  autoFocus
+                  placeholder="Masukkan password..."
+                  value={passwordInput}
+                  onChange={(e) => setPasswordInput(e.target.value)}
+                  className="w-full pl-3.5 pr-10 py-2.5 text-sm rounded-xl border border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-sky-500 font-medium"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-1"
+                  title={showPassword ? 'Sembunyikan' : 'Tampilkan'}
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              className="w-full bg-slate-900 hover:bg-slate-800 text-white font-bold py-3 px-4 rounded-xl text-sm shadow-sm transition active:scale-[0.99]"
+            >
+              Masuk ke Panel Admin
+            </button>
+          </form>
+
+          <p className="text-center text-[11px] text-slate-400 pt-2 border-t border-slate-100">
+            Powered by <span className="font-bold text-sky-600">Alfaris Solution</span>
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-slate-100 py-10 px-4 sm:px-6 lg:px-8 text-slate-900">
       <div className="max-w-4xl mx-auto space-y-8">
@@ -296,10 +417,18 @@ export default function AdminPage() {
               Tambahkan bisnis jejaring Anda, edit data klien, dan unduh QR code siap cetak.
             </p>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5 flex-wrap">
             <span className="text-xs font-semibold text-slate-500 bg-slate-50 px-3 py-2 rounded-xl border border-slate-200">
               Total Klien: <b className="text-sky-600">{clients.length}</b>
             </span>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 px-3 py-2 rounded-xl transition"
+              title="Kunci Halaman Admin"
+            >
+              <LogOut className="w-3.5 h-3.5" /> Kunci
+            </button>
           </div>
         </div>
 
