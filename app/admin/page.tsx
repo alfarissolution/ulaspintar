@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   AlertCircle,
   Copy,
+  Check,
   ExternalLink,
   Download,
   Store,
@@ -79,6 +80,9 @@ export default function AdminPage() {
   const [qrImageUrl, setQrImageUrl] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
 
+  // State indikator "Tersalin!"
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
   useEffect(() => {
     const saved = sessionStorage.getItem(ADMIN_SESSION_KEY);
     if (saved === 'true') {
@@ -128,6 +132,19 @@ export default function AdminPage() {
     setSuccessData(null);
     setSuccessMessage('');
     setErrorMessage('');
+    setCopiedKey(null);
+  };
+
+  const handleCopyLink = async (url: string, key: string) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedKey(key);
+      setTimeout(() => {
+        setCopiedKey((prev) => (prev === key ? null : prev));
+      }, 2000);
+    } catch (err) {
+      console.error('Gagal menyalin tautan:', err);
+    }
   };
 
   const handleNameChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -497,11 +514,19 @@ export default function AdminPage() {
                     />
                     <button
                       type="button"
-                      onClick={() => navigator.clipboard.writeText(successData.fullUrl)}
-                      className="p-2.5 bg-slate-100 hover:bg-slate-200 rounded-lg text-slate-700 transition"
-                      title="Salin Tautan"
+                      onClick={() => handleCopyLink(successData.fullUrl, 'success-new')}
+                      className={`p-2.5 rounded-lg transition ${
+                        copiedKey === 'success-new'
+                          ? 'bg-emerald-100 text-emerald-700 border border-emerald-200'
+                          : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                      }`}
+                      title={copiedKey === 'success-new' ? 'Tersalin!' : 'Salin Tautan'}
                     >
-                      <Copy className="w-4 h-4" />
+                      {copiedKey === 'success-new' ? (
+                        <Check className="w-4 h-4" />
+                      ) : (
+                        <Copy className="w-4 h-4" />
+                      )}
                     </button>
                     <a
                       href={successData.fullUrl}
@@ -744,7 +769,7 @@ export default function AdminPage() {
           </div>
         </form>
 
-        {/* Tabel Daftar Klien dengan Tombol Unduh QR, Edit & Hapus */}
+        {/* Tabel Daftar Klien dengan Tombol Unduh QR, Salin Link, Preview, Edit & Hapus */}
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 sm:p-8">
           <div className="flex items-center justify-between pb-4 border-b border-slate-100 mb-4">
             <h3 className="text-sm font-bold text-slate-800 uppercase tracking-wider">
@@ -762,6 +787,7 @@ export default function AdminPage() {
                 const clientUrl = `${typeof window !== 'undefined' ? window.location.origin : ''}/${c.slug}`;
                 const isEditingThis = editingId === c.id;
                 const isDeletingThis = deletingId === c.id;
+                const isCopied = copiedKey === String(c.id);
                 return (
                   <div
                     key={c.id}
@@ -798,11 +824,23 @@ export default function AdminPage() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => navigator.clipboard.writeText(clientUrl)}
-                        className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 rounded-lg text-xs font-semibold text-slate-700 flex items-center gap-1.5 transition"
+                        onClick={() => handleCopyLink(clientUrl, String(c.id))}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition ${
+                          isCopied
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold'
+                            : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                        }`}
                         title="Salin Tautan"
                       >
-                        <Copy className="w-3.5 h-3.5" /> Salin Link
+                        {isCopied ? (
+                          <>
+                            <Check className="w-3.5 h-3.5" /> Tersalin!
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3.5 h-3.5" /> Salin Link
+                          </>
+                        )}
                       </button>
                       <a
                         href={clientUrl}
